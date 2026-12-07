@@ -18,6 +18,7 @@ const ui = {
   radius: $<HTMLInputElement>('radius'),
   radiusOut: $<HTMLOutputElement>('radius-out'),
   useGps: $<HTMLInputElement>('use-gps'),
+  style: $<HTMLSelectElement>('style'),
   status: $<HTMLParagraphElement>('status'),
   summary: $('summary'),
   summaryText: $('summary-text'),
@@ -48,14 +49,23 @@ if (saved.priority) {
   if (r) r.checked = true;
 }
 if (typeof saved.useGps === 'boolean') ui.useGps.checked = saved.useGps;
+if (saved.style) ui.style.value = saved.style;
 ui.radiusOut.value = ui.radius.value;
+
+/** Route style → planner options: trade street coverage against driving the same street twice. */
+const STYLES = {
+  few: { method: 'efficient', minRatio: 0.4 },
+  balanced: { method: 'efficient', minRatio: 0.25 },
+  all: { method: 'efficient', minRatio: 0.1 },
+  rings: { method: 'auto' },
+} as const;
 
 const priority = () =>
   (document.querySelector<HTMLInputElement>('input[name=priority]:checked')?.value ?? 'mixed') as Priority;
 const saveSettings = () =>
   localStorage.setItem(
     SETTINGS_KEY,
-    JSON.stringify({ radius: ui.radius.value, priority: priority(), useGps: ui.useGps.checked }),
+    JSON.stringify({ radius: ui.radius.value, priority: priority(), useGps: ui.useGps.checked, style: ui.style.value }),
   );
 
 function status(msg: string, error = false) {
@@ -109,20 +119,36 @@ async function plan() {
       if (lastPosition) startNode = nearestNode(g, lastPosition);
     }
 
-    const result = planSearchRoute(g, destNode, startNode, lots, { radius, priority: priority() });
+    const result = planSearchRoute(g, destNode, startNode, lots, {
+      radius,
+      priority: priority(),
+      ...STYLES[ui.style.value as keyof typeof STYLES],
+    });
     const route = flattenRoute(g, result);
     current = { g, route, lots };
 
     map.render(g, result, route, lots, place);
 
-    const scanned = result.legs.filter((l) => l.target.kind === 'seg').length;
-    const withBays = [...result.segRing.keys()].filter((s) => g.segments[s].score === 2).length;
+    // coverage and repeats, in meters of street
+    const seen = new Set<number>();
+    let repeat = 0;
+    for (const l of result.legs)
+      for (const e of l.edges) {
+        if (seen.has(g.edges[e].seg)) repeat += g.edges[e].length;
+        seen.add(g.edges[e].seg);
+      }
+    const targets = [...result.segRing.keys()].filter((s) => g.segments[s].score > 0);
+    const targetLen = targets.reduce((a, s) => a + g.segments[s].length, 0);
+    const coveredLen = targets.filter((s) => seen.has(s)).reduce((a, s) => a + g.segments[s].length, 0);
+    const scanned = targets.filter((s) => seen.has(s)).length;
+    const withBays = targets.filter((s) => g.segments[s].score === 2).length;
     const km = (result.length / 1000).toFixed(1);
     const minutes = Math.round((result.length / 1000 / 15) * 60);
     ui.summaryText.innerHTML =
       `מסלול של <b>${km} ק"מ</b> (כ-${minutes} דק' בנסיעה איטית), ` +
-      `${scanned} קטעי רחוב ב-${new Set(result.segRing.values()).size} טבעות סביב היעד` +
-      (withBays ? `, מהם ${withBays} עם מפרצי חניה` : '') +
+      `עובר ב-${scanned} קטעי רחוב (${Math.round((100 * coveredLen) / (targetLen || 1))}% מהרחובות ברדיוס)` +
+      (withBays ? `, ${withBays} עם מפרצי חניה` : '') +
+      `. נסיעה חוזרת ברחוב שכבר עברת: ${Math.round((100 * repeat) / (result.length || 1))}% מהמסלול` +
       (result.truncated ? '. המסלול קוצר לאורך המקסימלי.' : '.') +
       (bays ? '' : '<br><small>אין באזור מידע על מפרצי חניה ב-OSM – כל הרחובות נסרקים לפי מרחק.</small>');
 
@@ -186,6 +212,10 @@ document.querySelectorAll('input[name=priority]').forEach((r) =>
   }),
 );
 ui.useGps.addEventListener('change', saveSettings);
+ui.style.addEventListener('change', () => {
+  saveSettings();
+  void plan();
+});
 
 // ---- navigation ----
 ui.startNav.onclick = () => {

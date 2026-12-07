@@ -32,6 +32,14 @@
             <label><input type="radio" name="priority" value="streets" /> חניה ברחוב קודם, חניונים בסוף</label>
             <label><input type="radio" name="priority" value="lots" /> חניונים גדולים קודם, אחר כך רחובות</label>
           </fieldset>
+          <label>סגנון מסלול:
+            <select id="style">
+              <option value="few">מעט חזרות – מוותר על רחובות שקשה להגיע אליהם</option>
+              <option value="balanced" selected>מאוזן</option>
+              <option value="all">כמעט כל הרחובות – יותר חזרות</option>
+              <option value="rings">טבעות קפדניות – כל הרחובות לפי סדר מרחק</option>
+            </select>
+          </label>
           <label><input id="use-gps" type="checkbox" checked /> התחל מהמיקום שלי</label>
         </details>
 

@@ -22,7 +22,8 @@ button:disabled { opacity: .5; }
 
 #options { margin: 10px 0; }
 #options label { display: block; margin: 6px 0; }
-#options input[type=range] { width: 100%; }
+#options input[type=range], #options select { width: 100%; }
+#options select { padding: 6px; border-radius: 6px; margin-top: 4px; }
 fieldset { border: 1px solid #ddd; border-radius: 8px; margin: 8px 0; }
 
 #status { min-height: 1.2em; color: #555; font-size: .9rem; }

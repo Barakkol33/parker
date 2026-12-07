@@ -5,6 +5,7 @@
  */
 import { coverEuler } from './euler';
 import {
+  MinHeap,
   networkDistances,
   pathTo,
   shortestPaths,
@@ -26,8 +27,15 @@ export interface PlanOptions {
   /**
    * 'euler' = min-cost flow + Euler trail per ring (optimal for each ring on its own);
    * 'greedy' = nearest-neighbour + 2-opt; 'auto' = plan both, keep the better one.
+   * 'efficient' = no strict rings: always drive to where the most new nearby street
+   * length per meter driven is, avoiding streets already driven; skips streets that
+   * cost too much repeat driving to reach.
    */
-  method: 'auto' | 'euler' | 'greedy';
+  method: 'efficient' | 'auto' | 'euler' | 'greedy';
+  /** efficient: skip a street when new street meters per meter driven to scan it falls below this. */
+  minRatio: number;
+  /** efficient: routing cost factor for streets already driven. */
+  repeatPenalty: number;
   /** Improve the greedy order with 2-opt. */
   twoOpt: boolean;
 }
@@ -37,7 +45,9 @@ export const DEFAULT_OPTIONS: PlanOptions = {
   radius: 500,
   priority: 'mixed',
   maxLength: 20000,
-  method: 'auto',
+  method: 'efficient',
+  minRatio: 0.25,
+  repeatPenalty: 1.5,
   twoOpt: true,
 };
 
@@ -92,6 +102,26 @@ export function planSearchRoute(
   options: Partial<PlanOptions> = {},
 ): SearchPlan {
   const opt = { ...DEFAULT_OPTIONS, ...options };
+  if (opt.method === 'efficient' && options.repeatPenalty === undefined) {
+    // no single setting wins on every street layout: try a few, keep the one that
+    // scans the most new street per meter driven (strict rings included)
+    const candidates = [
+      ...[1.5, 2, 3].map((repeatPenalty) =>
+        planSearchRoute(g, destNode, startNode, lots, { ...opt, repeatPenalty }),
+      ),
+      planSearchRoute(g, destNode, startNode, lots, { ...opt, method: 'auto' }),
+    ];
+    let best = candidates[0];
+    let bestScore = -1;
+    for (const p of candidates) {
+      const score = newStreetMeters(g, p) / (p.length || 1);
+      if (score > bestScore + 1e-9) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best;
+  }
   if (opt.method === 'auto') {
     // per-ring optimal routes do not always chain into the best overall route
     const euler = planSearchRoute(g, destNode, startNode, lots, { ...opt, method: 'euler' });
@@ -155,12 +185,23 @@ export function planSearchRoute(
   const pushLotsInOrder = () => {
     for (const t of lotTargets()) groups.push({ targets: [t], ordered: true });
   };
+  const allStreets = (withLots: boolean): Target[] => [
+    ...(withLots ? lotTargets() : []),
+    ...[...segRing.keys()]
+      .filter((sid) => g.segments[sid].score > 0 && g.segments[sid].edges.length > 0)
+      .map((sid): Target => ({ kind: 'seg', seg: sid })),
+  ];
+  const efficient = opt.method === 'efficient';
   if (opt.priority === 'lots') {
     pushLotsInOrder();
-    pushRings(false);
+    if (efficient) groups.push({ targets: allStreets(false), ordered: false });
+    else pushRings(false);
   } else if (opt.priority === 'streets') {
-    pushRings(false);
+    if (efficient) groups.push({ targets: allStreets(false), ordered: false });
+    else pushRings(false);
     pushLotsInOrder();
+  } else if (efficient) {
+    groups.push({ targets: allStreets(true), ordered: false });
   } else {
     pushRings(true);
   }
@@ -304,9 +345,124 @@ export function planSearchRoute(
     current = ch.exit;
   };
 
+  // ---- efficient mode: value-per-meter greedy that avoids driving streets twice ----
+  const midDist = (sid: number) => {
+    const s = g.segments[sid];
+    return (destDist.get(s.nodes[0])! + destDist.get(s.nodes[s.nodes.length - 1])!) / 2;
+  };
+  /** nearer streets are worth more: keeps the search close to the destination first */
+  const proximity = (d: number) => 1 / (1 + d / opt.ringWidth) ** 2;
+  const LOT_VALUE = 400;
+
+  /** Returns false when the length budget ran out. */
+  const coverEfficient = (targets: Target[]): boolean => {
+    const pendingSegs = new Map<number, number>(); // seg -> value (length weighted by proximity)
+    const pendingLots = new Map<number, number>(); // lot -> value
+    for (const t of targets) {
+      if (t.kind === 'seg') {
+        const s = g.segments[t.seg];
+        pendingSegs.set(t.seg, proximity(midDist(t.seg)) * s.length * (s.score === 2 ? 2 : 1));
+      } else pendingLots.set(t.lot, proximity(destDist.get(lotNode.get(t.lot)!)!) * LOT_VALUE);
+    }
+    const lotsAt = new Map<number, number[]>();
+    for (const id of pendingLots.keys()) {
+      const n = lotNode.get(id)!;
+      lotsAt.set(n, [...(lotsAt.get(n) ?? []), id]);
+    }
+
+    while (pendingSegs.size || pendingLots.size) {
+      // shortest-path tree where repeats are expensive and new target streets cheap;
+      // along it, track real meters driven and value collected on the way
+      const cost = new Map<number, number>([[current, 0]]);
+      const real = new Map<number, number>([[current, 0]]);
+      const gain = new Map<number, number>([[current, 0]]);
+      const fresh = new Map<number, number>([[current, 0]]); // new target meters on the way
+      const prev = new Map<number, number>();
+      const heap = new MinHeap();
+      heap.push(0, current);
+      while (heap.size) {
+        const [c, u] = heap.pop();
+        if (c > cost.get(u)!) continue;
+        for (const eid of g.out.get(u) ?? []) {
+          const e = g.edges[eid];
+          const pending = pendingSegs.get(e.seg);
+          const w = e.length * (visitedSegs.has(e.seg) ? opt.repeatPenalty : pending !== undefined ? 0.6 : 1);
+          const nc = c + w;
+          if (nc < (cost.get(e.to) ?? Infinity)) {
+            cost.set(e.to, nc);
+            real.set(e.to, real.get(u)! + e.length);
+            gain.set(e.to, gain.get(u)! + (pending ?? 0));
+            fresh.set(e.to, fresh.get(u)! + (pending !== undefined ? e.length : 0));
+            prev.set(e.to, eid);
+            heap.push(nc, e.to);
+          }
+        }
+      }
+
+      // choose by proximity-weighted value per meter; skip a street when reaching it
+      // means driving more than 1/minRatio times its length (mostly repeats)
+      let best: { ratio: number; node: number; edge?: number; lot?: number } | null = null;
+      for (const [sid, value] of pendingSegs) {
+        for (const eid of g.segments[sid].edges) {
+          const e = g.edges[eid];
+          if (!real.has(e.from)) continue;
+          const driven = real.get(e.from)! + e.length;
+          if ((fresh.get(e.from)! + e.length) / driven < opt.minRatio) continue;
+          const ratio = (gain.get(e.from)! + value) / driven;
+          if (!best || ratio > best.ratio) best = { ratio, node: e.from, edge: eid };
+        }
+      }
+      for (const [id, value] of pendingLots) {
+        const n = lotNode.get(id)!;
+        if (!real.has(n)) continue;
+        const ratio = (gain.get(n)! + value) / (real.get(n)! + 1);
+        if (!best || ratio > best.ratio) best = { ratio, node: n, lot: id };
+      }
+      if (!best) return true;
+
+      const path: number[] = [];
+      for (let n = best.node; n !== current; n = g.edges[prev.get(n)!].from) path.push(prev.get(n)!);
+      path.reverse();
+      const edges = best.edge !== undefined ? [...path, best.edge] : path;
+      // emit a leg for every lot passed and the target; segments on the way count as scanned
+      let buffer: number[] = [];
+      const flushLotsAt = (n: number) => {
+        for (const id of lotsAt.get(n) ?? []) {
+          if (!pendingLots.delete(id)) continue;
+          visitedLots.add(id);
+          legs.push({ edges: buffer, target: { kind: 'lot', lot: id }, ring: lotRing.get(id)! });
+          buffer = [];
+        }
+      };
+      flushLotsAt(current);
+      for (const eid of edges) {
+        const e = g.edges[eid];
+        buffer.push(eid);
+        visitedSegs.add(e.seg);
+        length += e.length;
+        if (pendingSegs.delete(e.seg) || eid === best.edge) {
+          legs.push({ edges: buffer, target: { kind: 'seg', seg: e.seg }, ring: segRing.get(e.seg)! });
+          buffer = [];
+        }
+        flushLotsAt(e.to);
+      }
+      if (edges.length) current = g.edges[edges[edges.length - 1]].to;
+      if (length > opt.maxLength) return false;
+    }
+    return true;
+  };
+
   outer: for (const group of groups) {
     const targets = group.targets.filter((t) => !isDone(t));
     if (!targets.length) continue;
+    if (!group.ordered && efficient) {
+      if (!coverEfficient(targets)) {
+        truncated = true;
+        break;
+      }
+      for (const t of targets) if (!isDone(t)) unreachable.push(t);
+      continue;
+    }
     if (!group.ordered && opt.method === 'euler') {
       const segs = targets.flatMap((t) => (t.kind === 'seg' ? [t.seg] : []));
       const lotIds = targets.flatMap((t) => (t.kind === 'lot' ? [t.lot] : []));
@@ -363,6 +519,14 @@ export function planSearchRoute(
   }
 
   return { legs, length, startNode, destDist, segRing, lotRing, unreachable, truncated };
+}
+
+/** Meters of target street (within the radius, parking allowed) that the plan drives at least once. */
+export function newStreetMeters(g: Graph, plan: SearchPlan): number {
+  const seen = new Set(routeEdges(plan).map((e) => g.edges[e].seg));
+  let m = 0;
+  for (const sid of plan.segRing.keys()) if (seen.has(sid) && g.segments[sid].score > 0) m += g.segments[sid].length;
+  return m;
 }
 
 /** All directed edges of the plan, in driving order. */

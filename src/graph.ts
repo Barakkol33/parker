@@ -119,7 +119,7 @@ export function edgeGeometry(g: Graph, edgeId: number): LatLng[] {
 }
 
 /** Minimal binary heap keyed by number. */
-class MinHeap {
+export class MinHeap {
   private keys: number[] = [];
   private vals: number[] = [];
   get size() {
