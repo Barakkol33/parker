@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08306b" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <title>Parker – מסלול לחיפוש חניה</title>
+  </head>
+  <body>
+    <aside id="panel">
+      <header>
+        <h1>Parker</h1>
+        <button id="toggle-panel" type="button" aria-label="הסתר/הצג">▾</button>
+      </header>
+      <div id="panel-body">
+        <form id="search">
+          <input id="address" type="search" placeholder="לאן נוסעים? כתובת או מקום" autocomplete="street-address" required />
+          <button type="submit">חפש</button>
+        </form>
+        <ul id="results"></ul>
+
+        <details id="options" open>
+          <summary>אפשרויות</summary>
+          <label>רדיוס חיפוש: <output id="radius-out">500</output> מ'
+            <input id="radius" type="range" min="200" max="1200" step="50" value="500" />
+          </label>
+          <fieldset>
+            <legend>מה קודם?</legend>
+            <label><input type="radio" name="priority" value="mixed" checked /> משולב – לפי מרחק מהיעד</label>
+            <label><input type="radio" name="priority" value="streets" /> חניה ברחוב קודם, חניונים בסוף</label>
+            <label><input type="radio" name="priority" value="lots" /> חניונים גדולים קודם, אחר כך רחובות</label>
+          </fieldset>
+          <label><input id="use-gps" type="checkbox" checked /> התחל מהמיקום שלי</label>
+        </details>
+
+        <p id="status" role="status"></p>
+
+        <section id="summary" hidden>
+          <p id="summary-text"></p>
+          <div class="buttons">
+            <button id="start-nav" type="button">▶ התחל נסיעה</button>
+            <a id="gmaps" target="_blank" rel="noopener">פתח ב-Google Maps</a>
+          </div>
+          <div id="legend">
+            <span><i class="sw ring0"></i>קרוב ליעד</span>
+            <span><i class="sw ring5"></i>רחוק</span>
+            <span><i class="sw bay"></i>מפרצי חניה</span>
+            <span><i class="sw route"></i>המסלול</span>
+          </div>
+          <h2>חניונים גדולים באזור</h2>
+          <ol id="lots"></ol>
+        </section>
+        <button id="where-car" type="button" hidden>🚗 איפה החניתי?</button>
+      </div>
+    </aside>
+
+    <div id="map"></div>
+
+    <div id="nav" hidden>
+      <div id="nav-street"></div>
+      <div id="nav-next"></div>
+      <div class="buttons">
+        <button id="found" type="button">✔ מצאתי חניה</button>
+        <button id="stop-nav" type="button">✕ עצור</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
