@@ -43,12 +43,25 @@
             <button id="start-nav" type="button">▶ התחל נסיעה</button>
             <a id="gmaps" target="_blank" rel="noopener">פתח ב-Google Maps</a>
           </div>
-          <div id="legend">
-            <span><i class="sw ring0"></i>קרוב ליעד</span>
-            <span><i class="sw ring5"></i>רחוק</span>
-            <span><i class="sw bay"></i>מפרצי חניה</span>
-            <span><i class="sw route"></i>המסלול</span>
+          <div id="player">
+            <button id="play" type="button" aria-label="הפעל">▶</button>
+            <input id="seek" type="range" min="0" max="1000" value="0" aria-label="התקדמות במסלול" />
+            <select id="speed" aria-label="מהירות">
+              <option value="0.5">×½</option>
+              <option value="1" selected>×1</option>
+              <option value="2">×2</option>
+              <option value="4">×4</option>
+            </select>
+            <button id="reset" type="button" aria-label="הצג את כל המסלול">⟲</button>
           </div>
+          <div id="legend">
+            <span><i class="sw grad"></i>המסלול: התחלה ← סוף</span>
+            <span><i class="sw dash"></i>מעבר בלבד</span>
+            <span><i class="sw ring0"></i>רחוב קרוב ליעד</span>
+            <span><i class="sw ring5"></i>רחוב רחוק</span>
+            <span><i class="sw bay"></i>מפרצי חניה</span>
+          </div>
+          <p class="hint">כל מעבר מצויר בצד ימין של כיוון הנסיעה, ומעבר חוזר באותו רחוב מוזז החוצה.</p>
           <h2>חניונים גדולים באזור</h2>
           <ol id="lots"></ol>
         </section>

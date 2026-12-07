@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { bearing, type LatLng } from './geo';
+import type { LatLng } from './geo';
+import { buildPieces, RouteView } from './routeview';
 import type { Graph } from './graph';
 import type { ParkingLot } from './parking';
 import type { SearchPlan } from './search';
@@ -18,6 +19,7 @@ export class ParkerMap {
   private navLayer = L.layerGroup();
   private me?: L.CircleMarker;
   private car?: L.Marker;
+  readonly routeView: RouteView;
 
   constructor(el: HTMLElement) {
     this.map = L.map(el, { zoomControl: true }).setView([32.08, 34.78], 13);
@@ -27,6 +29,7 @@ export class ParkerMap {
     }).addTo(this.map);
     this.layer.addTo(this.map);
     this.navLayer.addTo(this.map);
+    this.routeView = new RouteView(this.map);
   }
 
   render(g: Graph, plan: SearchPlan, route: RoutePoint[], lots: ParkingLot[], dest: LatLng) {
@@ -39,28 +42,12 @@ export class ParkerMap {
       if (s.score === 0) continue;
       const pts = s.geometry.map(ll);
       if (s.score === 2) L.polyline(pts, { color: '#31a354', weight: 11, opacity: 0.45 }).addTo(this.layer);
-      L.polyline(pts, { color: ringColor(ring), weight: 4, opacity: 0.8 })
+      L.polyline(pts, { color: ringColor(ring), weight: 3, opacity: 0.45 })
         .bindTooltip(`${s.name || 'רחוב'} · טבעת ${ring + 1}${s.score === 2 ? ' · מפרצי חניה' : ''}`)
         .addTo(this.layer);
     }
 
-    // the route with direction arrows
     if (route.length > 1) {
-      L.polyline(route.map(ll), { color: '#08306b', weight: 4, opacity: 0.85 }).addTo(this.layer);
-      let next = 60;
-      for (let i = 1; i < route.length; i++) {
-        if (route[i].d < next) continue;
-        const b = bearing(route[i - 1], route[i]);
-        L.marker(ll(route[i]), {
-          interactive: false,
-          icon: L.divIcon({
-            className: 'arrow',
-            html: `<span style="transform: rotate(${b - 90}deg)">➤</span>`,
-            iconSize: [16, 16],
-          }),
-        }).addTo(this.layer);
-        next = route[i].d + 120;
-      }
       L.circleMarker(ll(route[0]), { radius: 7, color: '#08306b', fillColor: '#fff', fillOpacity: 1 })
         .bindTooltip('התחלה')
         .addTo(this.layer);
@@ -83,7 +70,9 @@ export class ParkerMap {
 
     const bounds = L.latLngBounds([ll(dest)]);
     for (const p of route) bounds.extend(ll(p));
-    this.map.fitBounds(bounds, { padding: [20, 20] });
+    this.map.fitBounds(bounds, { padding: [20, 20], animate: false });
+    // offsets are in screen pixels, so draw the route after the view is set
+    this.routeView.set(buildPieces(g, plan));
   }
 
   /** Grey out the driven part of the route during navigation. */

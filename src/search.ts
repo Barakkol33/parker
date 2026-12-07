@@ -1,8 +1,9 @@
 /**
  * Parking search route: BFS-style rings around the destination, and inside each ring
- * a greedy "Hamiltonian" tour that drives every street segment once (a Rural Postman
- * approximation), improved with 2-opt.
+ * a tour that drives every street segment (a Rural Postman problem). Each ring is solved
+ * with min-cost flow + Euler trail (euler.ts) and, separately, greedily; the shorter wins.
  */
+import { coverEuler } from './euler';
 import {
   networkDistances,
   pathTo,
@@ -22,7 +23,12 @@ export interface PlanOptions {
   priority: Priority;
   /** Stop adding legs once the route is this long (meters). */
   maxLength: number;
-  /** Improve each ring's order with 2-opt. */
+  /**
+   * 'euler' = min-cost flow + Euler trail per ring (optimal for each ring on its own);
+   * 'greedy' = nearest-neighbour + 2-opt; 'auto' = plan both, keep the better one.
+   */
+  method: 'auto' | 'euler' | 'greedy';
+  /** Improve the greedy order with 2-opt. */
   twoOpt: boolean;
 }
 
@@ -31,9 +37,9 @@ export const DEFAULT_OPTIONS: PlanOptions = {
   radius: 500,
   priority: 'mixed',
   maxLength: 20000,
+  method: 'auto',
   twoOpt: true,
 };
-
 
 /** Greedy lookahead: how many nearest candidates to compare, within what extra distance. */
 const LOOKAHEAD = 5;
@@ -86,6 +92,17 @@ export function planSearchRoute(
   options: Partial<PlanOptions> = {},
 ): SearchPlan {
   const opt = { ...DEFAULT_OPTIONS, ...options };
+  if (opt.method === 'auto') {
+    // per-ring optimal routes do not always chain into the best overall route
+    const euler = planSearchRoute(g, destNode, startNode, lots, { ...opt, method: 'euler' });
+    const greedy = planSearchRoute(g, destNode, startNode, lots, { ...opt, method: 'greedy' });
+    const scanned = (p: SearchPlan) => {
+      const segs = new Set(routeEdges(p).map((e) => g.edges[e].seg).filter((sid) => p.segRing.has(sid)));
+      return segs.size + p.legs.filter((l) => l.target.kind === 'lot').length;
+    };
+    if (scanned(greedy) !== scanned(euler)) return scanned(greedy) > scanned(euler) ? greedy : euler;
+    return greedy.length < euler.length ? greedy : euler;
+  }
   const destDist = networkDistances(g, destNode);
 
   // ---- 1. BFS rings by walking distance from the destination ----
@@ -290,6 +307,37 @@ export function planSearchRoute(
   outer: for (const group of groups) {
     const targets = group.targets.filter((t) => !isDone(t));
     if (!targets.length) continue;
+    if (!group.ordered && opt.method === 'euler') {
+      const segs = targets.flatMap((t) => (t.kind === 'seg' ? [t.seg] : []));
+      const lotIds = targets.flatMap((t) => (t.kind === 'lot' ? [t.lot] : []));
+      const steps = coverEuler(g, current, segs, [...new Set(lotIds.map((id) => lotNode.get(id)!))], sp);
+      if (steps) {
+        for (const step of steps) {
+          for (const eid of step.edges) {
+            visitedSegs.add(g.edges[eid].seg);
+            length += g.edges[eid].length;
+          }
+          if (step.edges.length) current = g.edges[step.edges[step.edges.length - 1]].to;
+          if (step.target.kind === 'seg') {
+            legs.push({ edges: step.edges, target: step.target, ring: segRing.get(step.target.seg)! });
+          } else {
+            const node = step.target.node;
+            lotIds
+              .filter((id) => lotNode.get(id) === node)
+              .forEach((id, k) => {
+                visitedLots.add(id);
+                legs.push({ edges: k === 0 ? step.edges : [], target: { kind: 'lot', lot: id }, ring: lotRing.get(id)! });
+              });
+          }
+          if (length > opt.maxLength) {
+            truncated = true;
+            break outer;
+          }
+        }
+        for (const t of targets) if (!isDone(t)) unreachable.push(t);
+        continue;
+      }
+    }
     let order: Choice[];
     if (group.ordered) {
       order = [];

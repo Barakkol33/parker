@@ -30,6 +30,10 @@ const ui = {
   found: $<HTMLButtonElement>('found'),
   stopNav: $<HTMLButtonElement>('stop-nav'),
   whereCar: $<HTMLButtonElement>('where-car'),
+  play: $<HTMLButtonElement>('play'),
+  seek: $<HTMLInputElement>('seek'),
+  speed: $<HTMLSelectElement>('speed'),
+  reset: $<HTMLButtonElement>('reset'),
 };
 
 const map = new ParkerMap($('map'));
@@ -186,6 +190,7 @@ ui.useGps.addEventListener('change', saveSettings);
 // ---- navigation ----
 ui.startNav.onclick = () => {
   if (!current) return;
+  rv.stop();
   const { route } = current;
   nav?.stop();
   nav = new Navigator(
@@ -236,6 +241,21 @@ ui.whereCar.onclick = () => {
   const c: LatLng | null = JSON.parse(localStorage.getItem(CAR_KEY) ?? 'null');
   if (c) map.focus(c);
 };
+
+// ---- route animation ----
+const rv = map.routeView;
+rv.onProgress = (f, playing) => {
+  ui.seek.value = String(Math.round(f * 1000));
+  ui.play.textContent = playing ? '⏸' : '▶';
+  ui.play.setAttribute('aria-label', playing ? 'השהה' : 'הפעל');
+};
+ui.play.onclick = () => (rv.playing ? rv.pause() : rv.play());
+ui.seek.addEventListener('input', () => {
+  rv.pause();
+  rv.seek(+ui.seek.value / 1000);
+});
+ui.speed.addEventListener('change', () => (rv.speed = +ui.speed.value));
+ui.reset.onclick = () => rv.stop();
 
 $('toggle-panel').onclick = () => ui.panel.classList.toggle('collapsed');
 

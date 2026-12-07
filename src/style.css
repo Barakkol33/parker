@@ -34,7 +34,15 @@ fieldset { border: 1px solid #ddd; border-radius: 8px; margin: 8px 0; }
 #legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: .8rem; color: #444; }
 .sw { display: inline-block; width: 18px; height: 5px; margin-inline-end: 4px; vertical-align: middle; border-radius: 3px; }
 .sw.ring0 { background: #7a0177; } .sw.ring5 { background: #fcc5c0; }
-.sw.bay { background: #31a35488; height: 9px; } .sw.route { background: #08306b; }
+.sw.bay { background: #31a35488; height: 9px; }
+.sw.grad { width: 40px; background: linear-gradient(to left, hsl(230,85%,38%), hsl(128,85%,43%), hsl(25,85%,48%)); }
+.sw.dash { background: repeating-linear-gradient(to left, #555 0 5px, transparent 5px 9px); }
+.hint { font-size: .8rem; color: #666; margin: 6px 0; }
+#player { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+#player button { padding: 6px 10px; min-width: 36px; }
+#player #seek { flex: 1; }
+#player select { padding: 6px; border-radius: 6px; }
+.anim-car span { display: block; font-size: 24px; line-height: 26px; color: #d7191c; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
 
 .arrow span { display: block; color: #08306b; font-size: 14px; line-height: 16px; text-shadow: 0 0 2px #fff; }
 .lot-icon { background: #1a73e8; color: #fff; font-weight: bold; text-align: center; line-height: 24px; border-radius: 5px; border: 2px solid #fff; box-shadow: 0 0 3px #0006; }

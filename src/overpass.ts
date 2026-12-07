@@ -98,7 +98,7 @@ async function download(q: string, onRetry?: (attempt: number) => void): Promise
   throw new Error(`שרתי המפה עמוסים כרגע, נסה שוב בעוד דקה (${errors[errors.length - 1]})`);
 }
 
-function parse(elements: OsmElement[]): AreaData {
+export function parse(elements: OsmElement[]): AreaData {
   const coords = new Map<number, LatLng>();
   for (const el of elements) {
     if (el.type === 'node' && el.lat !== undefined) coords.set(el.id, { lat: el.lat, lon: el.lon! });
